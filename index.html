@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ポモドーロタイマー</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #1a1a1a;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: 'Helvetica Neue', sans-serif;
+  }
+  .device {
+    background: #111;
+    border-radius: 10px;
+    padding: 8px 14px;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.05);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 580px;
+  }
+  .buttons-left {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .bars {
+    display: flex;
+    gap: 4px;
+    align-items: flex-end;
+    height: 44px;
+    flex: 1;
+  }
+  .bar {
+    flex: 1;
+    border-radius: 3px 3px 0 0;
+    transition: opacity 0.3s;
+  }
+  .bar.off {
+    opacity: 0.12;
+  }
+  .display {
+    background: #0a0a0a;
+    border-radius: 6px;
+    padding: 4px 12px;
+    min-width: 140px;
+    text-align: right;
+    border: 1px solid #222;
+  }
+  .display .time {
+    font-size: 30px;
+    font-weight: bold;
+    color: #fff;
+    letter-spacing: 2px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  .display .time .unit {
+    font-size: 12px;
+    color: #888;
+    vertical-align: baseline;
+    margin-left: 1px;
+  }
+  .display .done-label {
+    font-size: 12px;
+    color: #e74c3c;
+    font-weight: bold;
+    text-align: center;
+    letter-spacing: 1px;
+    display: none;
+  }
+  .display .clock {
+    font-size: 11px;
+    color: #555;
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+  button {
+    padding: 4px 10px;
+    border: 1px solid #333;
+    border-radius: 14px;
+    background: #222;
+    cursor: pointer;
+    font-size: 11px;
+    color: #ccc;
+    transition: all 0.2s;
+    white-space: nowrap;
+  }
+  button:hover { background: #333; }
+  button.primary {
+    background: #e74c3c;
+    color: #fff;
+    border-color: #e74c3c;
+  }
+  button.primary:hover { background: #c0392b; }
+</style>
+</head>
+<body>
+<div class="device">
+  <div class="buttons-left">
+    <button class="primary" id="startBtn" onclick="togglePomodoro()">スタート</button>
+    <button onclick="resetPomodoro()">リセット</button>
+  </div>
+  <div class="bars" id="bars"></div>
+  <div class="display">
+    <div class="time" id="timeDisplay">25<span class="unit">m</span> 00<span class="unit">s</span></div>
+    <div class="done-label" id="doneLabel">タイマー完了</div>
+    <div class="clock" id="clockDisplay">--:--:--</div>
+  </div>
+</div>
+
+<script>
+  const TOTAL = 25 * 60;
+  const BAR_COUNT = 25;
+  let remaining = TOTAL;
+  let running = false;
+  let done = false;
+  let interval = null;
+
+  // カラーグラデーション：オレンジ→黄色→青緑→グリーン→ブルー
+  const colors = [
+    '#e8621a','#e8721a','#e8821a','#d48820',
+    '#c09020','#a89820','#8ea020','#7aaa20',
+    '#60b020','#4ab820','#36c020','#28c428',
+    '#22c840','#1ecc60','#1acc80','#18cca0',
+    '#16ccc0','#14bcd0','#12aae0','#1098ee',
+    '#0e86f6','#1878f0','#2268e8','#2c58e0','#3648d8'
+  ];
+
+  function buildBars() {
+    const container = document.getElementById('bars');
+    container.innerHTML = '';
+    for (let i = 0; i < BAR_COUNT; i++) {
+      const bar = document.createElement('div');
+      bar.className = 'bar';
+      bar.id = `bar-${i}`;
+      bar.style.background = colors[i];
+      // 高さを少し変化させる
+      const heightPct = 55 + Math.sin((i / BAR_COUNT) * Math.PI) * 25;
+      bar.style.height = `${heightPct}%`;
+      container.appendChild(bar);
+    }
+  }
+
+  function updateBars() {
+    const litCount = Math.ceil((remaining / TOTAL) * BAR_COUNT);
+    for (let i = 0; i < BAR_COUNT; i++) {
+      const bar = document.getElementById(`bar-${i}`);
+      // 左から減っていく（左が消える）
+      const isLit = i >= (BAR_COUNT - litCount);
+      bar.classList.toggle('off', !isLit);
+    }
+  }
+
+  function updateDisplay() {
+    const m = Math.floor(remaining / 60);
+    const s = remaining % 60;
+    document.getElementById('timeDisplay').innerHTML =
+      `${m}<span class="unit">m</span> ${String(s).padStart(2,'0')}<span class="unit">s</span>`;
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2,'0');
+    const mm = String(now.getMinutes()).padStart(2,'0');
+    const ss = String(now.getSeconds()).padStart(2,'0');
+    document.getElementById('clockDisplay').textContent = `${hh}:${mm}`;
+  }
+
+  function togglePomodoro() {
+    if (done) return;
+    const btn = document.getElementById('startBtn');
+    if (running) {
+      clearInterval(interval);
+      running = false;
+      btn.textContent = '再開';
+    } else {
+      running = true;
+      btn.textContent = '一時停止';
+      interval = setInterval(() => {
+        remaining--;
+        updateBars();
+        updateDisplay();
+        if (remaining <= 0) {
+          clearInterval(interval);
+          running = false;
+          done = true;
+          btn.textContent = '完了！';
+          btn.disabled = true;
+          // 全バーが消えた状態に
+          updateBars();
+          // タイマー完了表示
+          document.getElementById('timeDisplay').style.display = 'none';
+          document.getElementById('doneLabel').style.display = 'block';
+        }
+      }, 1000);
+    }
+  }
+
+  function resetPomodoro() {
+    clearInterval(interval);
+    running = false;
+    done = false;
+    remaining = TOTAL;
+    const btn = document.getElementById('startBtn');
+    btn.textContent = 'スタート';
+    btn.disabled = false;
+    updateBars();
+    updateDisplay();
+  }
+
+  function tick() {
+    updateDisplay();
+    setTimeout(tick, 500);
+  }
+
+  buildBars();
+  updateBars();
+  updateDisplay();
+  tick();
+</script>
+</body>
+</html>
